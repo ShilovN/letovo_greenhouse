@@ -1,0 +1,15 @@
+.git
+.idea
+.env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+mosquitto/certs
+mosquitto/config/passwords
+mosquitto/config/acl
+backups
+
+.secrets/
+
+.playwright-mcp/

@@ -1,0 +1,39 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+import pytest
+from backend.alert_service import set_alert
+
+class FakeSession:
+    def __init__(self): self.alert = None
+    async def scalar(self, query): return self.alert
+    def add(self, item): self.alert = item
+    async def flush(self): self.alert.id = 1
+
+@pytest.mark.asyncio
+async def test_delay_hysteresis_and_recovery(monkeypatch):
+    enqueue = AsyncMock()
+    monkeypatch.setattr('backend.alert_service.enqueue', enqueue)
+    session = FakeSession(); device = SimpleNamespace(id=1, name='Test')
+    now = datetime.now(timezone.utc)
+    async def apply(value, seconds):
+        await set_alert(session, device, 'temperature_high', value > 30, value <= 29, now+timedelta(seconds=seconds), 60, 1800, value, 30)
+    await apply(31,0)
+    assert session.alert.status == 'pending'
+    await apply(31,59)
+    assert session.alert.status == 'pending'
+    await apply(31,60)
+    assert session.alert.status == 'active' and enqueue.await_count == 1
+    await apply(29.5,61)
+    assert session.alert.status == 'active'
+    await apply(31,1860)
+    assert enqueue.await_count == 2
+    await apply(29,1861)
+    assert session.alert.status == 'resolved' and enqueue.await_count == 3
+
+@pytest.mark.asyncio
+async def test_pending_violation_must_be_continuous():
+    session = FakeSession(); device = SimpleNamespace(id=1, name='Test'); now = datetime.now(timezone.utc)
+    await set_alert(session,device,'temperature_high',True,False,now,60,1800,31,30)
+    await set_alert(session,device,'temperature_high',False,False,now+timedelta(seconds=30),60,1800,29.5,30)
+    assert session.alert.status == 'resolved'

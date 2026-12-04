@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY common common
+COPY bot bot
+COPY migrations migrations
+COPY alembic.ini .
+CMD ["sh", "-c", "alembic upgrade head && exec python -m bot.main"]
