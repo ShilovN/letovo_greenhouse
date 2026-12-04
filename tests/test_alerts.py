@@ -37,3 +37,16 @@ async def test_pending_violation_must_be_continuous():
     await set_alert(session,device,'temperature_high',True,False,now,60,1800,31,30)
     await set_alert(session,device,'temperature_high',False,False,now+timedelta(seconds=30),60,1800,29.5,30)
     assert session.alert.status == 'resolved'
+
+@pytest.mark.asyncio
+async def test_unavailable_alert_includes_saved_last_measurement(monkeypatch):
+    enqueue = AsyncMock()
+    monkeypatch.setattr('backend.alert_service.enqueue', enqueue)
+    now = datetime(2026, 12, 4, 13, tzinfo=timezone.utc)
+    last = SimpleNamespace(temperature=25.6, humidity=68.2, measured_at=now-timedelta(seconds=121))
+    device = SimpleNamespace(id=1, name='Test', last_fresh_measurement_at=last.measured_at)
+    session = FakeSession()
+    session.scalar = AsyncMock(side_effect=[None, last])
+    await set_alert(session, device, 'unavailable', True, False, now, 0, 1800)
+    message = enqueue.await_args.args[3]
+    assert 'Последние показания' in message and '25,6 °C' in message and '68,2 %' in message
