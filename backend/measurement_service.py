@@ -31,6 +31,7 @@ async def process_telemetry(topic_device, payload):
             fresh = measured is not None and now - timedelta(seconds=120) <= measured <= now + timedelta(seconds=10)
             ordered = device.last_fresh_measurement_at is None or (measured is not None and measured > device.last_fresh_measurement_at)
             if fresh and ordered:
+                device.mqtt_status = 'online'
                 device.verified_since_start = True
                 device.last_fresh_measurement_at = measured
                 device.last_rssi = data.rssi
