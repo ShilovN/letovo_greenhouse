@@ -62,7 +62,7 @@ async def monitor():
                         for alert in pending:
                             alert.status = 'resolved'
                             alert.resolved_at = now
-                    await set_alert(session, device, 'unavailable', unavailable, not unavailable, now, 0, t.repeat_interval_seconds)
+                    await set_alert(session, device, 'unavailable', unavailable, not unavailable, now, 0)
         except asyncio.CancelledError:
             raise
         except Exception:

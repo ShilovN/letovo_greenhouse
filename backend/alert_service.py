@@ -4,6 +4,15 @@ from common.models import Alert, Device, Measurement, Notification, User, UserDe
 
 from common.alert_text import format_alert
 
+REPEAT_INTERVALS = tuple(timedelta(seconds=seconds) for seconds in (
+    30 * 60, 90 * 60, 3 * 3600, 6 * 3600, 12 * 3600,
+    24 * 3600, 3 * 86400, 7 * 86400, 14 * 86400, 30 * 86400,
+))
+
+
+def next_repeat_interval(repeat_count):
+    return REPEAT_INTERVALS[min(repeat_count, len(REPEAT_INTERVALS) - 1)]
+
 async def enqueue(session, device, alert, message):
     if await session.scalar(select(func.count(Device.id))) == 1:
         message = message.replace(f'{device.name}: ', '', 1)
@@ -12,12 +21,12 @@ async def enqueue(session, device, alert, message):
     for user in users:
         session.add(Notification(user_id=user.id, device_id=device.id, alert_id=alert.id, message=message))
 
-async def set_alert(session, device, kind, violating, recovered, now, delay, repeat, value=None, limit=None):
+async def set_alert(session, device, kind, violating, recovered, now, delay, value=None, limit=None):
     alert = await session.scalar(select(Alert).where(Alert.device_id == device.id, Alert.alert_type == kind,
                                                        Alert.status.in_(['pending', 'active'])).with_for_update())
     if alert is None and violating:
         alert = Alert(device_id=device.id, alert_type=kind, status='pending', triggered_at=now,
-                      trigger_value=value, threshold_value=limit)
+                      trigger_value=value, threshold_value=limit, repeat_count=0)
         session.add(alert)
         await session.flush()
     if alert is None:
@@ -32,7 +41,8 @@ async def set_alert(session, device, kind, violating, recovered, now, delay, rep
     if alert.status == 'pending' and violating and now - alert.triggered_at >= timedelta(seconds=delay):
         alert.status = 'active'
         phase = 'triggered'
-    elif alert.status == 'active' and alert.last_notification_at and now - alert.last_notification_at >= timedelta(seconds=repeat):
+    elif alert.status == 'active' and alert.last_notification_at and now - alert.last_notification_at >= next_repeat_interval(alert.repeat_count):
+        alert.repeat_count += 1
         phase = 'repeat'
     else:
         return
@@ -52,9 +62,8 @@ async def evaluate(session, device, threshold, measurement, now):
         low, high = getattr(threshold, metric + '_min'), getattr(threshold, metric + '_max')
         h = getattr(threshold, metric + '_hysteresis')
         await set_alert(session, device, metric + '_high', value > high, value <= high-h, now,
-                        threshold.alert_delay_seconds, threshold.repeat_interval_seconds, value, high)
+                        threshold.alert_delay_seconds, value, high)
         await set_alert(session, device, metric + '_low', value < low, value >= low+h, now,
-                        threshold.alert_delay_seconds, threshold.repeat_interval_seconds, value, low)
+                        threshold.alert_delay_seconds, value, low)
     bad = measurement.temperature is None or measurement.humidity is None
-    await set_alert(session, device, 'sensor_error', bad, not bad, now, threshold.alert_delay_seconds,
-                    threshold.repeat_interval_seconds)
+    await set_alert(session, device, 'sensor_error', bad, not bad, now, threshold.alert_delay_seconds)

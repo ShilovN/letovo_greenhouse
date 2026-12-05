@@ -17,7 +17,7 @@ async def test_delay_hysteresis_and_recovery(monkeypatch):
     session = FakeSession(); device = SimpleNamespace(id=1, name='Test')
     now = datetime.now(timezone.utc)
     async def apply(value, seconds):
-        await set_alert(session, device, 'temperature_high', value > 30, value <= 29, now+timedelta(seconds=seconds), 60, 1800, value, 30)
+        await set_alert(session, device, 'temperature_high', value > 30, value <= 29, now+timedelta(seconds=seconds), 60, value, 30)
     await apply(31,0)
     assert session.alert.status == 'pending'
     await apply(31,59)
@@ -34,8 +34,8 @@ async def test_delay_hysteresis_and_recovery(monkeypatch):
 @pytest.mark.asyncio
 async def test_pending_violation_must_be_continuous():
     session = FakeSession(); device = SimpleNamespace(id=1, name='Test'); now = datetime.now(timezone.utc)
-    await set_alert(session,device,'temperature_high',True,False,now,60,1800,31,30)
-    await set_alert(session,device,'temperature_high',False,False,now+timedelta(seconds=30),60,1800,29.5,30)
+    await set_alert(session,device,'temperature_high',True,False,now,60,31,30)
+    await set_alert(session,device,'temperature_high',False,False,now+timedelta(seconds=30),60,29.5,30)
     assert session.alert.status == 'resolved'
 
 @pytest.mark.asyncio
@@ -47,6 +47,66 @@ async def test_unavailable_alert_includes_saved_last_measurement(monkeypatch):
     device = SimpleNamespace(id=1, name='Test', last_fresh_measurement_at=last.measured_at)
     session = FakeSession()
     session.scalar = AsyncMock(side_effect=[None, last])
-    await set_alert(session, device, 'unavailable', True, False, now, 0, 1800)
+    await set_alert(session, device, 'unavailable', True, False, now, 0)
     message = enqueue.await_args.args[3]
     assert 'Последние показания' in message and '25,6 °C' in message and '68,2 %' in message
+
+@pytest.mark.asyncio
+async def test_repeat_schedule_progresses_and_survives_reload(monkeypatch):
+    from backend.alert_service import REPEAT_INTERVALS
+
+    enqueue = AsyncMock()
+    monkeypatch.setattr('backend.alert_service.enqueue', enqueue)
+    session = FakeSession()
+    device = SimpleNamespace(id=1, name='Теплица')
+    current = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    await set_alert(session, device, 'temperature_high', True, False, current, 0, 36, 35)
+    assert enqueue.await_count == 1 and session.alert.repeat_count == 0
+
+    for index, interval in enumerate(REPEAT_INTERVALS):
+        await set_alert(session, device, 'temperature_high', True, False,
+                        current + interval - timedelta(seconds=1), 0, 36, 35)
+        assert enqueue.await_count == index + 1
+        current += interval
+        await set_alert(session, device, 'temperature_high', True, False, current, 0, 36, 35)
+        assert enqueue.await_count == index + 2
+        assert session.alert.repeat_count == index + 1
+
+    # A fresh session sees the persisted counter and continues at 30 days.
+    reloaded = FakeSession()
+    reloaded.alert = session.alert
+    await set_alert(reloaded, device, 'temperature_high', True, False,
+                    current + timedelta(days=29), 0, 36, 35)
+    assert enqueue.await_count == 11
+    await set_alert(reloaded, device, 'temperature_high', True, False,
+                    current + timedelta(days=30), 0, 36, 35)
+    assert enqueue.await_count == 12
+
+
+@pytest.mark.asyncio
+async def test_long_outage_does_not_send_backlog_in_burst(monkeypatch):
+    enqueue = AsyncMock()
+    monkeypatch.setattr('backend.alert_service.enqueue', enqueue)
+    session = FakeSession()
+    device = SimpleNamespace(id=1, name='Теплица')
+    now = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    await set_alert(session, device, 'temperature_high', True, False, now, 0, 36, 35)
+    await set_alert(session, device, 'temperature_high', True, False, now+timedelta(days=30), 0, 36, 35)
+    await set_alert(session, device, 'temperature_high', True, False, now+timedelta(days=30), 0, 36, 35)
+    assert enqueue.await_count == 2 and session.alert.repeat_count == 1
+
+
+@pytest.mark.asyncio
+async def test_new_alert_starts_repeat_schedule_from_beginning(monkeypatch):
+    enqueue = AsyncMock()
+    monkeypatch.setattr('backend.alert_service.enqueue', enqueue)
+    session = FakeSession()
+    device = SimpleNamespace(id=1, name='Теплица')
+    now = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    await set_alert(session, device, 'temperature_high', True, False, now, 0, 36, 35)
+    await set_alert(session, device, 'temperature_high', True, False, now+timedelta(minutes=30), 0, 36, 35)
+    await set_alert(session, device, 'temperature_high', False, True, now+timedelta(minutes=31), 0, 28, 35)
+    assert session.alert.status == 'resolved'
+    session.alert = None
+    await set_alert(session, device, 'temperature_high', True, False, now+timedelta(minutes=32), 0, 36, 35)
+    assert session.alert.repeat_count == 0

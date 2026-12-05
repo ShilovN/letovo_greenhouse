@@ -70,6 +70,7 @@ class Alert(Base):
     triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_notification_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    repeat_count: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
     trigger_value: Mapped[float | None] = mapped_column(Float)
     threshold_value: Mapped[float | None] = mapped_column(Float)
     __table_args__ = (Index('ix_alerts_device_status', 'device_id', 'status'),)
