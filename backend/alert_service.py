@@ -13,13 +13,14 @@ REPEAT_INTERVALS = tuple(timedelta(seconds=seconds) for seconds in (
 def next_repeat_interval(repeat_count):
     return REPEAT_INTERVALS[min(repeat_count, len(REPEAT_INTERVALS) - 1)]
 
-async def enqueue(session, device, alert, message):
+async def enqueue(session, device, alert, message, is_repeat=False):
     if await session.scalar(select(func.count(Device.id))) == 1:
         message = message.replace(f'{device.name}: ', '', 1)
     users = (await session.scalars(select(User).outerjoin(UserDevice, (UserDevice.user_id == User.id) & (UserDevice.device_id == device.id)).where(
         or_(User.role == "admin", UserDevice.device_id == device.id), User.is_active.is_(True), User.notifications_enabled.is_(True)))).all()
     for user in users:
-        session.add(Notification(user_id=user.id, device_id=device.id, alert_id=alert.id, message=message))
+        if not is_repeat or user.repeat_notifications_enabled:
+            session.add(Notification(user_id=user.id, device_id=device.id, alert_id=alert.id, message=message, is_repeat=is_repeat))
 
 async def set_alert(session, device, kind, violating, recovered, now, delay, value=None, limit=None):
     alert = await session.scalar(select(Alert).where(Alert.device_id == device.id, Alert.alert_type == kind,
@@ -52,7 +53,7 @@ async def set_alert(session, device, kind, violating, recovered, now, delay, val
             Measurement.device_id == device.id, Measurement.measured_at == device.last_fresh_measurement_at
         ).order_by(Measurement.id.desc()).limit(1))
     alert.last_notification_at = now
-    await enqueue(session, device, alert, format_alert(kind, phase, value, limit, device.name, last_measurement))
+    await enqueue(session, device, alert, format_alert(kind, phase, value, limit, device.name, last_measurement), is_repeat=phase == 'repeat')
 
 async def evaluate(session, device, threshold, measurement, now):
     for metric in ('temperature', 'humidity'):

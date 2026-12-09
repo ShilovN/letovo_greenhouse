@@ -10,12 +10,12 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery, BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from sqlalchemy.dialects.postgresql import insert
 from common.alert_text import LABELS, display_value
 from common.config import settings
 from common.database import Session
-from common.models import Alert, Device, Measurement, Threshold, User, UserDevice
+from common.models import Alert, Device, Measurement, Notification, Threshold, User, UserDevice
 from bot.notification_worker import work
 
 from common.logging_config import configure_logging
@@ -58,7 +58,9 @@ async def notifications_view(session, device, user, section='active'):
         Alert.last_notification_at.is_not(None)
     ).order_by(Alert.triggered_at.desc()).limit(10))).all()
     enabled = user.notifications_enabled
-    lines = ['🔔 Уведомления', f'Автоматические уведомления: {"включены" if enabled else "выключены"}', '']
+    repeats_enabled = user.repeat_notifications_enabled
+    lines = ['🔔 Уведомления', f'Автоматические уведомления: {"включены" if enabled else "выключены"}',
+             f'Повторные уведомления: {"включены" if repeats_enabled else "выключены"}', '']
     lines.append('⚠️ Активные предупреждения' if section == 'active' else '📋 История предупреждений')
     if not alerts:
         lines.append('Сейчас всё спокойно.' if section == 'active' else 'История пока пуста.')
@@ -75,8 +77,10 @@ async def notifications_view(session, device, user, section='active'):
                 line += f'\n{boundary}: {display_value(alert.threshold_value)} {unit}'
         lines.append(line)
     toggle = '🔕 Выключить уведомления' if enabled else '🔔 Включить уведомления'
+    repeat_toggle = '🔕 Выключить повторные уведомления' if repeats_enabled else '🔔 Включить повторные уведомления'
     other = ('📋 История', 'history') if section == 'active' else ('⚠️ Активные', 'active')
     return '\n'.join(lines), keys([[ (toggle, f'notify:{device.id}:toggle:{section}') ],
+                                  [(repeat_toggle, f'notify:{device.id}:repeat:{section}')],
                                   [(other[0], f'notify:{device.id}:{other[1]}')],
                                   [('🔄 Обновить', f'notify:{device.id}:{section}')]])
 
@@ -171,6 +175,13 @@ async def callback(c: CallbackQuery):
                 section = parts[2]
                 if section == 'toggle':
                     user.notifications_enabled = not user.notifications_enabled
+                    section = parts[3]
+                elif section == 'repeat':
+                    user.repeat_notifications_enabled = not user.repeat_notifications_enabled
+                    if not user.repeat_notifications_enabled:
+                        await s.execute(update(Notification).where(
+                            Notification.user_id == user.id, Notification.status == 'pending',
+                            Notification.is_repeat.is_(True)).values(status='cancelled'))
                     section = parts[3]
                 text, keyboard = await notifications_view(s, d, user, section)
                 try:

@@ -19,7 +19,7 @@ async def work(bot):
                 if item:
                     sent = True
                     user = await session.get(User, item.user_id)
-                    if not user or not user.is_active or not user.notifications_enabled:
+                    if not user or not user.is_active or not user.notifications_enabled or (item.is_repeat and not user.repeat_notifications_enabled):
                         item.status = 'cancelled'
                     else:
                         try:

@@ -1,8 +1,24 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 import pytest
 from backend.alert_service import set_alert
+
+@pytest.mark.asyncio
+async def test_repeat_delivery_respects_individual_preferences():
+    from backend.alert_service import enqueue
+    users = [SimpleNamespace(id=1, repeat_notifications_enabled=True),
+             SimpleNamespace(id=2, repeat_notifications_enabled=False)]
+    session = SimpleNamespace(scalar=AsyncMock(return_value=1),
+        scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: users)), add=Mock())
+    device = SimpleNamespace(id=1, name='Теплица')
+    alert = SimpleNamespace(id=3)
+    await enqueue(session, device, alert, 'Повтор', is_repeat=True)
+    assert [call.args[0].user_id for call in session.add.call_args_list] == [1]
+    assert session.add.call_args.args[0].is_repeat
+    session.add.reset_mock()
+    await enqueue(session, device, alert, 'Восстановлено')
+    assert [call.args[0].user_id for call in session.add.call_args_list] == [1, 2]
 
 class FakeSession:
     def __init__(self): self.alert = None

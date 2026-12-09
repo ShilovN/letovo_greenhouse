@@ -41,5 +41,29 @@ async def test_old_settings_buttons_are_disabled():
     assert 'больше недоступен' in callback.answer.await_args.args[0]
 
 
+@pytest.mark.asyncio
+async def test_repeat_toggle_cancels_queued_repeats_and_preserves_other_settings(monkeypatch):
+    user = SimpleNamespace(id=5, notifications_enabled=True, repeat_notifications_enabled=True)
+    device = SimpleNamespace(id=7)
+    session = SimpleNamespace(execute=AsyncMock())
+
+    @asynccontextmanager
+    async def begin():
+        yield session
+
+    monkeypatch.setattr(bot_main, 'Session', SimpleNamespace(begin=begin))
+    monkeypatch.setattr(bot_main, 'accessible', AsyncMock(return_value=(user, [device])))
+    monkeypatch.setattr(bot_main, 'notifications_view', AsyncMock(return_value=('ok', None)))
+    callback = SimpleNamespace(data='notify:7:repeat:active', from_user=object(),
+                               message=SimpleNamespace(edit_text=AsyncMock()), answer=AsyncMock())
+    await bot_main.callback(callback)
+    assert user.notifications_enabled and not user.repeat_notifications_enabled
+    query = str(session.execute.await_args.args[0])
+    assert 'notification_queue.is_repeat' in query and 'notification_queue.status' in query
+    await bot_main.callback(callback)
+    assert user.repeat_notifications_enabled
+    assert session.execute.await_count == 1
+
+
 def test_main_menu_has_no_settings():
     assert all('Настройки' not in button.text for row in bot_main.MENU.keyboard for button in row)

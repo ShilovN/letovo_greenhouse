@@ -26,7 +26,7 @@ async def test_history_shows_russian_text_and_state():
     alert = SimpleNamespace(alert_type='humidity_high', triggered_at=datetime(2026,12,4,12,tzinfo=timezone.utc),
                             resolved_at=datetime(2026,12,4,13,tzinfo=timezone.utc), trigger_value=91.236, threshold_value=90)
     session = SimpleNamespace(scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [alert])))
-    user = SimpleNamespace(notifications_enabled=True)
+    user = SimpleNamespace(notifications_enabled=True, repeat_notifications_enabled=True)
     text, keyboard = await notifications_view(session, SimpleNamespace(id=1), user, 'history')
     assert 'Высокая влажность' in text and '91,2 %' in text and '16:00 МСК' in text
     assert 'humidity_high' not in text and 'resolved' not in text
@@ -35,9 +35,20 @@ async def test_history_shows_russian_text_and_state():
 @pytest.mark.asyncio
 async def test_empty_active_shows_notification_setting():
     session = SimpleNamespace(scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [])))
-    text, keyboard = await notifications_view(session, SimpleNamespace(id=1), SimpleNamespace(notifications_enabled=False))
+    text, keyboard = await notifications_view(session, SimpleNamespace(id=1), SimpleNamespace(notifications_enabled=False, repeat_notifications_enabled=False))
     assert 'Сейчас всё спокойно' in text and 'выключены' in text
     assert 'Включить уведомления' in keyboard.inline_keyboard[0][0].text
+    assert 'Повторные уведомления: выключены' in text
+    assert 'Включить повторные' in keyboard.inline_keyboard[1][0].text
+
+@pytest.mark.parametrize('kind,expected', [
+    ('unavailable', 'всё ещё недоступно'),
+    ('sensor_error', 'По-прежнему'),
+    ('temperature_high', 'Проблема сохраняется'),
+    ('humidity_low', 'Проблема сохраняется'),
+])
+def test_repeat_message_describes_ongoing_problem(kind, expected):
+    assert expected in format_alert(kind, 'repeat', 36, 35)
 
 @pytest.mark.parametrize('phase', ['triggered', 'repeat'])
 def test_unavailable_message_uses_last_measurement(phase):
