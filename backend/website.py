@@ -5,6 +5,7 @@ from aiohttp import BasicAuth, web
 from sqlalchemy import func, select
 from common.config import settings
 from common.database import Session
+from common.device_status import is_available
 from common.models import Device, Measurement
 
 @web.middleware
@@ -39,7 +40,7 @@ async def data(request):
         result = {'devices':[{'id':d.device_id,'name':d.name} for d in devices], 'device':None, 'history':[]}
         if device:
             latest = await session.scalar(select(Measurement).where(Measurement.device_id == device.id, Measurement.measured_at == device.last_fresh_measurement_at).order_by(Measurement.id.desc()).limit(1)) if device.last_fresh_measurement_at else None
-            fresh = bool(latest and device.verified_since_start and device.mqtt_status == 'online' and now-latest.measured_at <= timedelta(seconds=120))
+            fresh = bool(latest and is_available(latest.measured_at, now))
             bucket = max(10, hours*3600//800)
             group = func.floor(func.extract('epoch', Measurement.measured_at)/bucket)
             rows = (await session.execute(select(func.min(Measurement.measured_at), func.avg(Measurement.temperature), func.avg(Measurement.humidity)).where(

@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock
 from backend import measurement_service
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('age,expected_online', [(0, True), (121, False), (None, False)])
+@pytest.mark.parametrize('age,expected_online', [(0, True), (121, True), (299, True), (300, False), (None, False)])
 async def test_only_fresh_measurement_restores_online(monkeypatch, age, expected_online):
     now = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
     device = SimpleNamespace(id=1, mqtt_status='offline', last_fresh_measurement_at=None, verified_since_start=False)

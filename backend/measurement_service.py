@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from common.database import Session
+from common.device_status import FRESHNESS_TIMEOUT
 from common.models import Device, Measurement, Threshold
 from common.schemas import Telemetry, Status
 from backend.alert_service import evaluate
@@ -28,7 +29,7 @@ async def process_telemetry(topic_device, payload):
         ).on_conflict_do_nothing(index_elements=['device_id', 'measurement_id']).returning(Measurement.id))
         if result.scalar_one_or_none() is not None:
             device.last_seen_at = now
-            fresh = measured is not None and now - timedelta(seconds=120) <= measured <= now + timedelta(seconds=10)
+            fresh = measured is not None and now - FRESHNESS_TIMEOUT < measured <= now + timedelta(seconds=10)
             ordered = device.last_fresh_measurement_at is None or (measured is not None and measured > device.last_fresh_measurement_at)
             if fresh and ordered:
                 device.mqtt_status = 'online'

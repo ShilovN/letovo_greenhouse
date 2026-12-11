@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from common.alert_text import LABELS, display_value
 from common.config import settings
 from common.database import Session
+from common.device_status import FRESHNESS_TIMEOUT, is_available
 from common.models import Alert, Device, Measurement, Notification, Threshold, User, UserDevice
 from bot.notification_worker import work
 
@@ -132,7 +133,7 @@ async def menu(message: Message):
 async def reading(s, device, status=False, single=False):
     now = datetime.now(timezone.utc)
     m = await s.scalar(select(Measurement).where(Measurement.device_id == device.id, Measurement.measured_at == device.last_fresh_measurement_at).order_by(Measurement.id.desc()).limit(1)) if device.last_fresh_measurement_at else None
-    fresh = bool(m and now - m.measured_at <= timedelta(seconds=120) and device.mqtt_status == 'online' and device.verified_since_start)
+    fresh = bool(m and is_available(m.measured_at, now))
     age = lambda dt: f'{max(0, int((now-dt).total_seconds()))} сек. назад' if dt else 'нет данных'
     if status:
         title = '📡 Состояние устройства' if single else f'📡 Состояние устройства\n{device.name}\nID: {device.device_id}'
@@ -230,7 +231,7 @@ def plot(points, low, high, hours, field):
     xs, ys, previous = [], [], None
     for group in groups.values():
         time = group[0][0]
-        if previous and (time-previous).total_seconds() > max(120,bucket*2): xs.append(time); ys.append(float('nan'))
+        if previous and (time-previous).total_seconds() > max(FRESHNESS_TIMEOUT.total_seconds(),bucket*2): xs.append(time); ys.append(float('nan'))
         xs.append(time); ys.append(sum(x[1] for x in group)/len(group)); previous = group[-1][0]
     ax.plot(xs, ys); ax.axhline(low, color='orange', linestyle='--'); ax.axhline(high, color='red', linestyle='--')
     ax.set_ylabel('°C' if field == 'temperature' else '%'); ax.set_xlabel('Время UTC'); ax.grid(True); fig.autofmt_xdate(); fig.tight_layout()

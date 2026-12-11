@@ -6,6 +6,7 @@ from datetime import timedelta
 import aiomqtt
 from sqlalchemy import delete, select, update
 from common.config import settings
+from common.device_status import is_available
 from common.database import Session
 from common.models import Alert, Device, Measurement, Threshold
 from backend.alert_service import set_alert
@@ -15,7 +16,6 @@ from backend.measurement_service import now_utc, process_status, process_telemet
 from common.logging_config import configure_logging
 configure_logging()
 log = logging.getLogger('backend')
-STARTED = now_utc()
 
 async def mqtt_loop():
     delay = 1
@@ -55,8 +55,7 @@ async def monitor():
                     t = await session.scalar(select(Threshold).where(Threshold.device_id == device.id))
                     if not t:
                         continue
-                    fresh = device.last_fresh_measurement_at and device.last_fresh_measurement_at >= STARTED and now - device.last_fresh_measurement_at <= timedelta(seconds=120)
-                    unavailable = device.mqtt_status != 'online' or not fresh
+                    unavailable = not is_available(device.last_fresh_measurement_at, now)
                     if unavailable:
                         pending = (await session.scalars(select(Alert).where(Alert.device_id == device.id, Alert.status == 'pending', Alert.alert_type != 'unavailable'))).all()
                         for alert in pending:
