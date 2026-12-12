@@ -29,7 +29,7 @@ services:
     restart: unless-stopped
     logging: *logs
   backend:
-    build: {context: ., dockerfile: Dockerfile.backend}
+    build: {context: ./server, dockerfile: Dockerfile.backend}
     env_file: .env
     ports: ["127.0.0.1:${SITE_PORT:-18763}:8080"]
     depends_on:
@@ -43,7 +43,7 @@ services:
       retries: 3
     logging: *logs
   bot:
-    build: {context: ., dockerfile: Dockerfile.bot}
+    build: {context: ./server, dockerfile: Dockerfile.bot}
     env_file: .env
     depends_on:
       db: {condition: service_healthy}
