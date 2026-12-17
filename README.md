@@ -1,5 +1,11 @@
 # Мониторинг теплицы
 
+## Структура репозитория
+
+- `server/` — веб-интерфейс и Python-бэкенд, Telegram-бот, общий код, миграции и тесты. Сайт по-прежнему обслуживает контейнер `backend`.
+- `firmware/` — место для исходников прошивки датчика.
+- В корне остаются `docker-compose.yml`, `.env.example`, настройки Mosquitto и скрипты обслуживания. Команды Docker Compose запускаются из корня: пути к `.env`, конфигам брокера, TLS-файлам и резервным копиям не меняются.
+
 Проект содержит MQTT-брокер Mosquitto, backend обработки измерений, Telegram-бота и PostgreSQL 16. Контейнеры backend и bot независимо подключаются к БД; уведомления сохраняются в PostgreSQL и доставляются ботом. Миграции Alembic запускаются при старте обоих приложений и сериализуются блокировкой PostgreSQL. Исходные измерения удаляются пакетами по сроку хранения; даты хранятся в UTC.
 
 **Состояние проекта:** реализация требует интеграционной проверки перед эксплуатацией. Без доступного Docker daemon, рабочего бота и сертификата полный сценарий приём → база → Telegram не подтверждён. Не используйте систему для критичных решений до такой проверки.
@@ -46,10 +52,10 @@ docker compose logs -f backend mqtt bot
 
 ## Симулятор
 
-Установите зависимости из `requirements.txt` в Python 3.12 или другом совместимом окружении. Проверьте, что домен совпадает с сертификатом:
+Установите зависимости из `server/requirements.txt` в Python 3.12 или другом совместимом окружении. Проверьте, что домен совпадает с сертификатом:
 
 ```sh
-python -m scripts.esp32_simulator --host mqtt.example.org --device greenhouse_01 --password 'ПАРОЛЬ' --ca mosquitto/certs/ca.crt
+PYTHONPATH=server python -m scripts.esp32_simulator --host mqtt.example.org --device greenhouse_01 --password 'ПАРОЛЬ' --ca mosquitto/certs/ca.crt
 ```
 
 Параметры `--temperature 32 --humidity 85` задают постоянные показания; `--history-seconds 3600` отправляет старые измерения; `--duplicate` повторяет предыдущее измерение; `--invalid` отправляет ошибочный JSON; `--disconnect-after 30` публикует offline и останавливается. По умолчанию отправка каждые 10 секунд, повтор не подтверждённых сообщений каждые 15 секунд. Для проверки LWT завершите процесс принудительно, например SIGKILL. Пароль в аргументе командной строки может быть виден другим пользователям системы — запускайте симулятор в доверенном окружении.
@@ -67,7 +73,7 @@ Telemetry: `device_id`, UUID `measurement_id`, Unix-секунды UTC `timestam
 ## Проверки
 
 ```sh
-python -m pytest -q
+PYTHONPATH=server python -m pytest -q server/tests
 docker compose config --quiet
 ```
 
